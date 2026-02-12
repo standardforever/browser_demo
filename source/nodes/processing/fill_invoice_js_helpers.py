@@ -1136,7 +1136,7 @@ def get_click_confirm_button_script() -> str:
             }
             
             confirmButton.click();
-            await wait(3000);  // Wait for page to process confirmation
+            await wait(4000);  // Wait for page to process confirmation
             
             return { success: true, error: null };
             

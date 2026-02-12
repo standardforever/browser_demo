@@ -170,7 +170,8 @@ async def fill_invoice_node(state: WorkflowGraphState) -> WorkflowGraphState:
                 **state,
                 "workflows": updated_workflows,
                 "error_message": error,
-                "current_step": "customer_fill_failed"
+                # "current_step": "customer_fill_failed",
+                "current_step": "fill_invoice_failed_continue"
             }
         
         print(f"  ✅ Customer filled: {customer_name}")
@@ -358,7 +359,8 @@ async def fill_invoice_node(state: WorkflowGraphState) -> WorkflowGraphState:
                 **state,
                 "workflows": updated_workflows,
                 "error_message": f"Failed to confirm invoice: {confirm_result.get('error')}",
-                "current_step": "invoice_confirm_failed"
+                # "current_step": "invoice_confirm_failed"
+                "current_step": "fill_invoice_failed_continue"
             }
         
         print(f"  ✅ Confirm button clicked")

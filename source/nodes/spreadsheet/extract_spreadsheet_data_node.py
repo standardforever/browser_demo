@@ -5,12 +5,18 @@ from utils.workflow_graph_state import WorkflowGraphState
 from browser_use.browser.events import SwitchTabEvent
 import asyncio
 
+
+
+# nodes/spreadsheet/extract_spreadsheet_data_node.py - UPDATE
+
 async def extract_spreadsheet_data_node(state: WorkflowGraphState) -> WorkflowGraphState:
     """
     Extract data from SharePoint Sales Pipeline CRM
     
     Uses JavaScript to extract all active rows from Microsoft Lists
     Stores extracted data in workflow for processing
+    
+    NOTE: If data already extracted, skips re-extraction
     """
     
     print("\n" + "="*60)
@@ -42,6 +48,33 @@ async def extract_spreadsheet_data_node(state: WorkflowGraphState) -> WorkflowGr
         }
     
     # ============================================
+    # CHECK IF ALREADY EXTRACTED
+    # ============================================
+    
+    extraction_complete = spreadsheet_workflow.get("extraction_complete", False)
+    extracted_rows = spreadsheet_workflow.get("extracted_rows", None)
+    
+    if extraction_complete and extracted_rows:
+        total_rows = spreadsheet_workflow.get("total_rows", len(extracted_rows) if extracted_rows else 0)
+        print(f"\n  ✅ Data already extracted!")
+        print(f"  📊 Total Rows: {total_rows}")
+        print(f"  ⏭️  Skipping re-extraction")
+        
+        return {
+            **state,
+            "current_step": "extraction_complete"
+        }
+    
+    # ============================================
+    # GET RETRY COUNT
+    # ============================================
+    
+    retry_count = spreadsheet_workflow.get("extraction_retry_count", 0)
+    
+    if retry_count > 0:
+        print(f"\n  🔄 Extraction retry attempt {retry_count}")
+    
+    # ============================================
     # GET PAGE FROM WORKFLOW
     # ============================================
     
@@ -56,6 +89,7 @@ async def extract_spreadsheet_data_node(state: WorkflowGraphState) -> WorkflowGr
             "extraction_complete": False,
             "extracted_rows": None,
             "total_rows": 0,
+            "extraction_retry_count": retry_count + 1,  # ✅ Increment retry
             "error": "Page instance not found"
         }
         
@@ -143,6 +177,9 @@ async def extract_spreadsheet_data_node(state: WorkflowGraphState) -> WorkflowGr
             };
         }
         
+        let skipped_already_processed = 0;
+        let skipped_inactive = 0;
+        
         // Extract data from each row
         dataRows.forEach((row, index) => {
             const allCells = Array.from(row.querySelectorAll('[role=gridcell]'));
@@ -163,8 +200,27 @@ async def extract_spreadsheet_data_node(state: WorkflowGraphState) -> WorkflowGr
                 rowData[key] = dataCells[colIndex]?.textContent.trim() || '';
             });
             
-            // Only process Active rows
-            if (rowData.status !== 'Active') return;
+            // Skip if status is not Active
+            if (rowData.status !== 'Active') {
+                skipped_inactive++;
+                return;
+            }
+            
+            // Skip if Invoice ID is already filled
+            const invoiceIdFields = ['invoice_id', 'invoiceid', 'invoice_number', 'invoicenumber'];
+            let hasInvoiceId = false;
+            
+            for (const field of invoiceIdFields) {
+                if (rowData[field] && rowData[field].trim() !== '' && rowData[field].trim() !== '-') {
+                    hasInvoiceId = true;
+                    break;
+                }
+            }
+            
+            if (hasInvoiceId) {
+                skipped_already_processed++;
+                return;
+            }
             
             rows.push(rowData);
         });
@@ -174,12 +230,14 @@ async def extract_spreadsheet_data_node(state: WorkflowGraphState) -> WorkflowGr
             total_rows: rows.length,
             total_columns: headers.length,
             headers: headers,
-            rows: rows
+            rows: rows,
+            skipped_already_processed: skipped_already_processed,
+            skipped_inactive: skipped_inactive
         };
     })();
 }
 """.strip()
-    
+            
     try:
         # ============================================
         # EXECUTE JAVASCRIPT EXTRACTION
@@ -189,7 +247,8 @@ async def extract_spreadsheet_data_node(state: WorkflowGraphState) -> WorkflowGr
         
         # Execute the script directly on the page
         extraction_result = await page.evaluate(EXTRACTION_SCRIPT)
-        # ✅ Parse JSON if result is a string
+        
+        # Parse JSON if result is a string
         if isinstance(extraction_result, str):
             import json
             extraction_result = json.loads(extraction_result)
@@ -208,6 +267,7 @@ async def extract_spreadsheet_data_node(state: WorkflowGraphState) -> WorkflowGr
                 "extraction_complete": False,
                 "extracted_rows": None,
                 "total_rows": 0,
+                "extraction_retry_count": retry_count + 1,  # ✅ Increment retry
                 "error": f"Extraction error: {error_msg}"
             }
             
@@ -227,6 +287,7 @@ async def extract_spreadsheet_data_node(state: WorkflowGraphState) -> WorkflowGr
                 "extraction_complete": False,
                 "extracted_rows": None,
                 "total_rows": 0,
+                "extraction_retry_count": retry_count + 1,  # ✅ Increment retry
                 "error": "Extraction returned unexpected data type"
             }
             
@@ -245,6 +306,8 @@ async def extract_spreadsheet_data_node(state: WorkflowGraphState) -> WorkflowGr
         total_rows = extraction_result.get("total_rows", 0)
         headers = extraction_result.get("headers", [])
         rows = extraction_result.get("rows", [])
+        skipped_already_processed = extraction_result.get("skipped_already_processed", 0)
+        skipped_inactive = extraction_result.get("skipped_inactive", 0)
         
         if not success:
             print(f"  ✗ Extraction unsuccessful")
@@ -255,6 +318,7 @@ async def extract_spreadsheet_data_node(state: WorkflowGraphState) -> WorkflowGr
                 "extraction_complete": False,
                 "extracted_rows": None,
                 "total_rows": 0,
+                "extraction_retry_count": retry_count + 1,  # ✅ Increment retry
                 "error": "Extraction returned success=false"
             }
             
@@ -270,7 +334,9 @@ async def extract_spreadsheet_data_node(state: WorkflowGraphState) -> WorkflowGr
         # ============================================
         
         print(f"\n  ✅ Extraction successful!")
-        print(f"  📊 Total Active Rows: {total_rows}")
+        print(f"  📊 Rows to Process: {total_rows}")
+        print(f"  ⏭️  Skipped (Already Processed): {skipped_already_processed}")
+        print(f"  ⏭️  Skipped (Inactive): {skipped_inactive}")
         print(f"  📋 Total Columns: {len(headers)}")
         
         if total_rows > 0:
@@ -298,8 +364,8 @@ async def extract_spreadsheet_data_node(state: WorkflowGraphState) -> WorkflowGr
                 customer = row.get('customer_company', 'N/A')
                 print(f"    [{idx + 1}] {sales_ref} - {customer}")
         else:
-            print(f"\n  ⚠️  No active rows found")
-            print(f"  ℹ️  Note: Only rows with Status='Active' are extracted")
+            print(f"\n  ⚠️  No rows to process")
+            print(f"  ℹ️  All rows either inactive or already processed")
         
         # ============================================
         # UPDATE WORKFLOW WITH EXTRACTED DATA
@@ -315,6 +381,9 @@ async def extract_spreadsheet_data_node(state: WorkflowGraphState) -> WorkflowGr
             "current_row_index": 0,
             "rows_processed": 0,
             "rows_failed": 0,
+            "failed_transformations": [],
+            "failed_spreadsheet_updates": [],
+            "extraction_retry_count": 0,  # ✅ Reset on success
             "error": None
         }
         
@@ -336,6 +405,7 @@ async def extract_spreadsheet_data_node(state: WorkflowGraphState) -> WorkflowGr
             "extraction_complete": False,
             "extracted_rows": None,
             "total_rows": 0,
+            "extraction_retry_count": retry_count + 1,  # ✅ Increment retry
             "error": f"Extraction exception: {str(e)}"
         }
         
