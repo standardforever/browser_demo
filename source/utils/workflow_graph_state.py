@@ -9,6 +9,8 @@ class WorkflowGraphState(TypedDict):
     # ============================================
     # Configuration
     # ============================================
+    odoo_retry_count: int
+    spreadsheet_retry_count: int
     config_file_path: str
     """Path to the workflow configuration JSON file"""
     

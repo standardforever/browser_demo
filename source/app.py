@@ -1,124 +1,411 @@
 # workflow_graph.py
+
+# Import all nodes
+
+
+
 from langgraph.graph import StateGraph, START, END
 from utils.workflow_graph_state import WorkflowGraphState
 from nodes.load_config_node import load_config_node
 from nodes.browser_connection_node import check_browser_connection_node
-from nodes.connect_browser_node import connect_browser_node
 from nodes.create_workflow_tabs_node import create_workflow_tabs_node
 # Import execute_workflows_node for resume
 from nodes.execute_workflows_node import execute_workflows_node
 
 
+from nodes.connect_browser_node import connect_browser_node
+from nodes.create_workflow_tabs_node import create_workflow_tabs_node
 
+# Odoo workflow nodes
+from nodes.odoo.setup_odoo_node import setup_odoo_node
+from nodes.odoo.validate_odoo_page_node import validate_odoo_page_node
+
+# Spreadsheet workflow nodes
+from nodes.spreadsheet.setup_spreadsheet_node import setup_spreadsheet_node
+from nodes.spreadsheet.validate_spreadsheet_page_node import validate_spreadsheet_page_node
+from nodes.spreadsheet.extract_spreadsheet_data_node import extract_spreadsheet_data_node
+
+# Processing nodes
+from nodes.processing.process_invoice_rows_node import process_invoice_rows_node
+from nodes.processing.iterate_rows_node import iterate_rows_node
+from nodes.processing.transform_row_node import transform_row_node
+from nodes.processing.fill_invoice_node import fill_invoice_node
+from nodes.processing.update_status_node import update_status_node
+from nodes.processing.update_spreadsheet_node import update_spreadsheet_node
+
+
+
+
+from nodes.email.email_config_fail import email_failure_node
 # ============================================
-# Conditional Edges
+# Conditional Edge Functions
 # ============================================
+
+
+# workflow_graph.py
+
+def after_validate_odoo(state: WorkflowGraphState) -> str:
+    """Route after Odoo validation - reads from workflow"""
+    workflows = state.get("workflows", [])
+    max_retries = state.get("global_settings", {}).get("max_retries", 3)
+    
+    # Find Odoo workflow
+    odoo_workflow = None
+    for wf in workflows:
+        tab_ref = wf.get("tab_config", {}).get("tab_reference")
+        if tab_ref == "odoo_tab" or wf.get("name") == "odoo_invoice_creation":
+            odoo_workflow = wf
+            break
+    
+    if not odoo_workflow:
+        return "end"
+    
+    odoo_valid = odoo_workflow.get("page_valid", False)
+    retry_count = odoo_workflow.get("retry_count", 0)
+    
+    if odoo_valid:
+        print(f"\n  ✅ Odoo validation passed, continuing to spreadsheet...")
+        return "setup_spreadsheet"
+    
+    if retry_count > max_retries:
+        print(f"\n  ❌ Odoo validation failed after {max_retries} attempts")
+        print(f"  🛑 Max retries exhausted, stopping workflow")
+        return "end"
+    
+    print(f"\n  ⚠️  Odoo validation failed")
+    print(f"  🔄 Retry {retry_count}/{max_retries} - looping back to setup_odoo")
+    
+    return "setup_odoo"
+
+
+def after_validate_spreadsheet(state: WorkflowGraphState) -> str:
+    """Route after Spreadsheet validation - reads from workflow"""
+    workflows = state.get("workflows", [])
+    max_retries = state.get("global_settings", {}).get("max_retries", 3)
+    
+    # Find Spreadsheet workflow
+    spreadsheet_workflow = None
+    for wf in workflows:
+        tab_ref = wf.get("tab_config", {}).get("tab_reference")
+        if tab_ref == "spreadsheet_tab" or wf.get("name") == "sharepoint_crm_navigation":
+            spreadsheet_workflow = wf
+            break
+    
+    if not spreadsheet_workflow:
+        return "end"
+    
+    spreadsheet_valid = spreadsheet_workflow.get("page_valid", False)
+    retry_count = spreadsheet_workflow.get("retry_count", 0)
+    
+    if spreadsheet_valid:
+        print(f"\n  ✅ Spreadsheet validation passed, continuing to extraction...")
+        return "extract_data"
+    
+    if retry_count > max_retries:
+        print(f"\n  ❌ Spreadsheet validation failed after {max_retries} attempts")
+        print(f"  🛑 Max retries exhausted, stopping workflow")
+        return "end"
+    
+    print(f"\n  ⚠️  Spreadsheet validation failed")
+    print(f"  🔄 Retry {retry_count}/{max_retries} - looping back to setup_spreadsheet")
+    
+    return "setup_spreadsheet"
+
+
+
+
+# workflow_graph.py - Update conditional function
+
+def after_transform_row(state: WorkflowGraphState) -> str:
+    """Route after transformation - either fill invoice or skip to next row"""
+    workflows = state.get("workflows", [])
+    
+    spreadsheet_workflow = None
+    for wf in workflows:
+        tab_ref = wf.get("tab_config", {}).get("tab_reference")
+        if tab_ref == "spreadsheet_tab" or wf.get("name") == "sharepoint_crm_navigation":
+            spreadsheet_workflow = wf
+            break
+    
+    if not spreadsheet_workflow:
+        return "end"
+    
+    transformation_skipped = spreadsheet_workflow.get("transformation_skipped", False)
+    
+    if transformation_skipped:
+        print(f"\n  ⏭️  Transformation failed - skipping to next row")
+        return "iterate_rows"  # Skip back to iterator for next row
+    else:
+        print(f"\n  ➡️  Transformation successful - proceeding to fill invoice")
+        return "fill_invoice"
+    
+    
+# workflow_graph.py - Add conditional function
+
+def after_iterate_rows(state: WorkflowGraphState) -> str:
+    """
+    Route after iterating to next row
+    
+    Checks if there are more rows to process
+    """
+    workflows = state.get("workflows", [])
+    
+    # Find Spreadsheet workflow
+    spreadsheet_workflow = None
+    for wf in workflows:
+        tab_ref = wf.get("tab_config", {}).get("tab_reference")
+        if tab_ref == "spreadsheet_tab" or wf.get("name") == "sharepoint_crm_navigation":
+            spreadsheet_workflow = wf
+            break
+    
+    if not spreadsheet_workflow:
+        print(f"\n  ✗ Spreadsheet workflow not found")
+        return "end"
+    
+    processing_complete = spreadsheet_workflow.get("processing_complete", False)
+    current_row = spreadsheet_workflow.get("current_row")
+    
+    if processing_complete:
+        print(f"\n  ✅ Processing complete - ending workflow")
+        return "end"
+    
+    if current_row:
+        print(f"\n  ➡️  Row ready - proceeding to transform")
+        return "transform_row"
+    else:
+        print(f"\n  ⚠️  No current row - ending")
+        return "end"
+
+
+
+
+def after_transform_row(state: WorkflowGraphState) -> str:
+    """Route after transformation - either fill invoice or skip to next row"""
+    workflows = state.get("workflows", [])
+    
+    spreadsheet_workflow = None
+    for wf in workflows:
+        tab_ref = wf.get("tab_config", {}).get("tab_reference")
+        if tab_ref == "spreadsheet_tab" or wf.get("name") == "sharepoint_crm_navigation":
+            spreadsheet_workflow = wf
+            break
+    
+    if not spreadsheet_workflow:
+        return "end"
+    
+    transformation_skipped = spreadsheet_workflow.get("transformation_skipped", False)
+    
+    if transformation_skipped:
+        print(f"\n  ⏭️  Transformation failed - skipping to next row")
+        return "iterate_rows"
+    else:
+        print(f"\n  ➡️  Transformation successful - proceeding to fill invoice")
+        return "fill_invoice"
+
+
+def after_fill_invoice(state: WorkflowGraphState) -> str:
+    """Route after invoice creation"""
+    current_step = state.get("current_step")
+    
+    if current_step == "invoice_created_needs_spreadsheet_update":
+        print(f"\n  ➡️  Invoice created - updating spreadsheet")
+        return "update_spreadsheet"
+    elif current_step == "fill_invoice_failed_continue":
+        print(f"\n  ⏭️  Invoice creation failed - skipping to next row")
+        return "iterate_rows"
+    elif current_step == "setup_odoo":
+        print(f"\n  🔄 Not on invoice page - going back to setup Odoo")
+        return "setup_odoo"
+    else:
+        print(f"\n  ⚠️  Unexpected state: {current_step}")
+        return "end"
+
+def after_update_spreadsheet(state: WorkflowGraphState) -> str:
+    """Route after spreadsheet update - always continue to next row"""
+    print(f"\n  ➡️  Continuing to next row")
+    return "iterate_rows"
+
+
+
+
+
 def after_load_config(state: WorkflowGraphState) -> str:
-    """Config loaded? → check browser. Failed? → stop."""
     if state.get("error_message"):
-        return "end"
+        return "email"
     return "check_browser"
-
-
-def after_check_browser(state: WorkflowGraphState) -> str:
-    """Browser accessible? → connect. Not accessible? → stop."""
-    if not state.get("browser_accessible"):
-        return "end"
-    return "connect_browser"
-
-
-def after_connect_browser(state: WorkflowGraphState) -> str:
-    """Browser connected? → create tabs. Failed? → stop."""
-    if state.get("current_step") != "browser_connected":
-        return "end"
-    return "create_tabs"
-
-
-def after_create_tabs(state: WorkflowGraphState) -> str:
-    """Tabs created? → execute workflows. Failed? → stop."""
-    if state.get("current_step") != "tabs_created":
-        return "end"
-    return "execute_workflows"
-
-
-def after_execute_workflows(state: WorkflowGraphState) -> str:
-    """Workflows complete? → end. Paused? → end."""
-    return "end"
-
 
 # ============================================
 # Build Graph
 # ============================================
+
+
+
+
 def build_graph():
     graph = StateGraph(WorkflowGraphState)
     
-    # --- Nodes ---
+    # ============================================
+    # SETUP PHASE - Sequential
+    # ============================================
     graph.add_node("load_config", load_config_node)
     graph.add_node("check_browser", check_browser_connection_node)
     graph.add_node("connect_browser", connect_browser_node)
     graph.add_node("create_tabs", create_workflow_tabs_node)
     
+    # ============================================
+    # ODOO WORKFLOW - Sequential Track 1
+    # ============================================
+    graph.add_node("setup_odoo", setup_odoo_node)
+    graph.add_node("validate_odoo", validate_odoo_page_node)
     
+    # ============================================
+    # SPREADSHEET WORKFLOW - Sequential Track 2
+    # ============================================
+    graph.add_node("setup_spreadsheet", setup_spreadsheet_node)
+    graph.add_node("validate_spreadsheet", validate_spreadsheet_page_node)
     
+    # ============================================
+    # DATA EXTRACTION
+    # ============================================
+    graph.add_node("extract_data", extract_spreadsheet_data_node)
     
-    graph.add_node("execute_workflows", execute_workflows_node)
+    # ============================================
+    # PROCESSING LOOP
+    # ============================================
+    graph.add_node("iterate_rows", iterate_rows_node)
+    graph.add_node("transform_row", transform_row_node)
+    graph.add_node("fill_invoice", fill_invoice_node)
+    graph.add_node("update_spreadsheet", update_spreadsheet_node)
+
     
-    # --- Edges ---
+    # ============================================
+    # EDGES - Setup Phase (Sequential)
+    # ============================================
     graph.add_edge(START, "load_config")
+    graph.add_edge("load_config", "check_browser")
+    graph.add_edge("check_browser", "connect_browser")
+    graph.add_edge("connect_browser", "create_tabs")
+    # graph.add_edge("update_spreadsheet", END)
     
+    # ============================================
+    # EDGES - Sequential Execution
+    # ============================================
+    
+    # After tabs created → setup Odoo first
+    graph.add_edge("create_tabs", "setup_odoo")
+    
+    # Odoo setup → validate Odoo
+    graph.add_edge("setup_odoo", "validate_odoo")
+    
+    # Validate Odoo → conditional (loop back or continue or stop)
     graph.add_conditional_edges(
-        "load_config",
-        after_load_config,
+        "validate_odoo",
+        after_validate_odoo,
         {
-            "check_browser": "check_browser",
-            "end": END
+            "setup_odoo": "setup_odoo",              # Loop back if invalid (retry available)
+            "setup_spreadsheet": "setup_spreadsheet", # Continue if valid
+            "end": END                                # Stop if max retries exhausted
         }
     )
     
+    # Spreadsheet setup → validate Spreadsheet
+    graph.add_edge("setup_spreadsheet", "validate_spreadsheet")
+    
+    # Validate Spreadsheet → conditional (loop back or continue or stop)
     graph.add_conditional_edges(
-        "check_browser",
-        after_check_browser,
+        "validate_spreadsheet",
+        after_validate_spreadsheet,
         {
-            "connect_browser": "connect_browser",
-            "end": END
+            "setup_spreadsheet": "setup_spreadsheet", # Loop back if invalid (retry available)
+            "extract_data": "extract_data",           # Continue if valid
+            "end": END                                 # Stop if max retries exhausted
         }
     )
     
+    # ============================================
+    # EDGES - Data Extraction & Processing Loop
+    # ============================================
+    
+    # Extract data → Start iteration
+    graph.add_edge("extract_data", "iterate_rows")
+    
+    # Iterate rows → conditional (has rows or done)
     graph.add_conditional_edges(
-        "connect_browser",
-        after_connect_browser,
+        "iterate_rows",
+        after_iterate_rows,
         {
-            "create_tabs": "create_tabs",
-            "end": END
+            "transform_row": "transform_row",  # Has rows to process
+            "end": END                          # All rows processed
         }
     )
     
+    # Transform row → conditional (success or skip)
     graph.add_conditional_edges(
-        "create_tabs",
-        after_create_tabs,
+        "transform_row",
+        after_transform_row,
         {
-            "execute_workflows": "execute_workflows",
-            "end": END
+            "fill_invoice": "fill_invoice",     # Transformation successful
+            "iterate_rows": "iterate_rows"      # Transformation failed/skipped - next row
         }
     )
     
+    # Fill invoice → conditional (success or failure)
     graph.add_conditional_edges(
-        "execute_workflows",
-        after_execute_workflows,
+        "fill_invoice",
+        after_fill_invoice,
         {
-            "end": END
+            "update_spreadsheet": "update_spreadsheet",  # Invoice created - update sheet
+            "iterate_rows": "iterate_rows",               # Invoice failed - next row
+            "setup_odoo": "setup_odoo"
         }
     )
     
-    # --- Compile ---
+    # Update spreadsheet → always back to iterate
+    graph.add_conditional_edges(
+        "update_spreadsheet",
+        after_update_spreadsheet,
+        {
+            "iterate_rows": "iterate_rows"  # Always continue to next row
+        }
+    )
+    
     return graph.compile()
 
 
 
+# def build_graph():
+#     graph = StateGraph(WorkflowGraphState)
+    
+#     # ============================================
+#     # SETUP PHASE - Sequential
+#     # ============================================
+#     graph.add_node("load_config", load_config_node)
+#     graph.add_node("check_browser", check_browser_connection_node)
+#     graph.add_node("connect_browser", connect_browser_node)
+#     graph.add_node("create_tabs", create_workflow_tabs_node)
+    
+#     # ============================================
+#     # TEST NODE
+#     # ============================================
+#     graph.add_node("update_spreadsheet", update_spreadsheet_node)
+    
+#     # ============================================
+#     # EDGES - Setup Phase (Sequential)
+#     # ============================================
+#     graph.add_edge(START, "load_config")
+#     graph.add_edge("load_config", "check_browser")
+#     graph.add_edge("check_browser", "connect_browser")
+#     graph.add_edge("connect_browser", "create_tabs")
+    
+#     # ============================================
+#     # TEST: Jump directly to update_spreadsheet
+#     # ============================================
+#     graph.add_edge("create_tabs", "update_spreadsheet")
+#     graph.add_edge("update_spreadsheet", END)
+    
+#     return graph.compile()
 
-
-
-# run_graph.py
+# # run_graph.py
 import asyncio
 from browser_use import Tools
 
@@ -138,6 +425,8 @@ async def run_workflow(config_file_path: str = "config.json"):
     
     # Initial state
     initial_state: WorkflowGraphState = {
+        "odoo_retry_count": 2,
+        "spreadsheet_retry_count": 2,
         "config_file_path": config_file_path,
         "full_config": None,
         "browser_connection_url": None,
@@ -155,7 +444,8 @@ async def run_workflow(config_file_path: str = "config.json"):
         "requires_human_intervention": False,
         "intervention_data": None,
         "error_message": None,
-        "current_step": "start"
+        "current_step": "start",
+        
     }
     
     # Run graph

@@ -118,7 +118,7 @@ async def create_workflow_tabs_node(state: WorkflowGraphState) -> WorkflowGraphS
                 if existing_tab_id in existing_tab_ids:
                     tab_id = existing_tab_id
                     page = workflow.get("page_instance")
-                    
+
                     # If page_instance is missing (e.g., after restart), reconstruct it
                     if not page:
                         print(f"    🔄 Reconstructing page instance for tab: {tab_id[:8]}...")
@@ -159,7 +159,7 @@ async def create_workflow_tabs_node(state: WorkflowGraphState) -> WorkflowGraphS
                             page = None
                 else:
                     print(f"    ⚠️  Previous tab {existing_tab_id[:8]}... is closed, will recreate")
-            
+        
             # ============================================
             # CASE 3: Use initial browser tab (don't create new)
             # ============================================
