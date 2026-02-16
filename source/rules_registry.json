@@ -1,0 +1,26 @@
+{
+    "overall_directives": [],
+    "columns": {
+        "sales_tax_rate": {
+            "default": 0.2,
+            "overrides": {
+                "customer:Yusuf": 0.3,
+                "country:uk": 10,
+                "customer:Sam": 10,
+                "customer:Same": 10
+            }
+        },
+        "payment_method": {
+            "default": null,
+            "overrides": {
+                "customer:Yusuf": "BACS Direct Debit"
+            }
+        },
+        "warehouse_location": {
+            "default": "London",
+            "overrides": {
+                "customer:Yusuf": "London"
+            }
+        }
+    }
+}

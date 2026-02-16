@@ -1,5 +1,5 @@
 {
-  "browser_connection_url": "http://localhost:9222/",
+  "browser_connection_url": "ws://172.28.0.2:4444/session/c9e326cdd7d8a8c1e72169e8fbd72dc1/se/cdp",
   "workflows": [
     {
       "name": "odoo_invoice_creation",
@@ -12,10 +12,10 @@
         "username": "martinm@processzero.co.uk",
         "password": "0p9o8i7u^Y"
       },
-      "tab_id": "5E2B5698EAC91FE973E7DC7A18E073EB",
-      "tab_url": "https://process-zero.odoo.com/odoo/customer-invoices/new",
-      "tab_title": "Odoo",
-      "browser_context_id": "AB72455902362DEADC013D49FD75CA1C"
+      "tab_id": "5C0F4CF03F0F2E376C499F6E05E84B93",
+      "tab_url": "about:blank",
+      "tab_title": "about:blank",
+      "browser_context_id": "B4EB3911D81F7FFD957A921601666068"
     },
     {
       "name": "sharepoint_crm_navigation",
@@ -28,10 +28,10 @@
         "email": "yusuf@clickbuy.ai",
         "password": "Engr@Bash#123m"
       },
-      "tab_id": "FD760A42CA275474D53BE00E74EA679B",
-      "tab_url": "https://pivotaluksolutionsltd-my.sharepoint.com/personal/martin_clickbuy_ai/Lists/Sales%20Pipeline%20CRM/AllItems.aspx",
-      "tab_title": "Martin McDonagh - Sales Pipeline CRM - All Items",
-      "browser_context_id": "AB72455902362DEADC013D49FD75CA1C"
+      "tab_id": "6F289D6ADC2E8877C8AC13915FF8F328",
+      "tab_url": "about:blank",
+      "tab_title": "about:blank",
+      "browser_context_id": "B4EB3911D81F7FFD957A921601666068"
     }
   ],
   "global_settings": {
