@@ -30,6 +30,16 @@ async def check_browser_connection_node(state: WorkflowGraphState) -> WorkflowGr
         }
     
     print(f"  ℹ️  Browser URL: {browser_url}")
+
+    # Selenium Grid exposes CDP as ws://.../se/cdp. That endpoint does not support /json/version.
+    if isinstance(browser_url, str) and browser_url.lower().startswith(("ws://", "wss://")):
+        print("  ✓ WebSocket CDP endpoint detected; skipping HTTP /json/version probe")
+        return {
+            **state,
+            "browser_accessible": True,
+            "error_message": None,
+            "current_step": "browser_connected",
+        }
     
     # Step 2: Verify browser accessibility
     accessible = False

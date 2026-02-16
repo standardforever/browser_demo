@@ -1,0 +1,31 @@
+{
+    "mappings": {
+        "delivery_date": {
+            "type": "conditional",
+            "conditions": [
+                {
+                    "if": {
+                        "field": "customer",
+                        "equals": "Inner Mongolia"
+                    },
+                    "then": "ADD_DAYS(invoice_date, 21)"
+                },
+                {
+                    "if": {
+                        "field": "customer",
+                        "equals": "MUNARAY"
+                    },
+                    "then": "ADD_DAYS(invoice_date, 14)"
+                },
+                {
+                    "else": "ADD_DAYS(invoice_date, 7)"
+                }
+            ]
+        },
+        "munaray_delivery_date": {
+            "type": "formula",
+            "formula": "ADD(current_date,10)"
+        }
+    },
+    "directives": []
+}

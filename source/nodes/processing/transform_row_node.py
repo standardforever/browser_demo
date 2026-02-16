@@ -286,6 +286,8 @@ Return the transformed invoice data as JSON (or error JSON if validation fails):
     "delivery_address": "Upper Ground, London SE1 9PX",
     "notes": "Sales Person: Joan Gold",
 }
+        print(current_row)
+        print("\n\n\n\n")
 
         # ============================================
         # PARSE LLM RESPONSE
